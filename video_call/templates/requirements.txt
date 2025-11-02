@@ -1,0 +1,53 @@
+flask==3.0.0
+flask-socketio==5.3.5
+eventlet==0.33.3
+```
+
+---
+
+### **Step 2: Create GitHub Repository (Easiest Method)**
+
+1. **Go to https://github.com** and sign in
+2. **Click "New repository"**
+3. **Name it:** `flask-video-call`
+4. **Make it Public**
+5. **Click "Create repository"**
+
+6. **Upload your files:**
+   - Click "uploading an existing file"
+   - Drag all your files (app.py, requirements.txt, and templates folder)
+   - Click "Commit changes"
+
+---
+
+### **Step 3: Deploy to Render**
+
+1. **Go to https://render.com** and sign up (can use GitHub account)
+
+2. **Click "New +" → "Web Service"**
+
+3. **Connect your GitHub repository:**
+   - Click "Connect account" to link GitHub
+   - Find your `flask-video-call` repository
+   - Click "Connect"
+
+4. **Configure the service:**
+   - **Name:** `flask-video-call` (or any name you want)
+   - **Environment:** `Python 3`
+   - **Region:** Choose closest to you
+   - **Branch:** `main`
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `python app.py`
+   - **Instance Type:** `Free`
+
+5. **Click "Create Web Service"**
+
+6. **Wait 3-5 minutes** for deployment. You'll see logs like:
+```
+   Installing dependencies...
+   Starting Flask-SocketIO server...
+```
+
+7. **Copy your URL!** You'll get something like:
+```
+   https://flask-video-call-xyz.onrender.com

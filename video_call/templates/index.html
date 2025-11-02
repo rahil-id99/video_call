@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Flask Video Call</title>
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background: #1a1a1a;
+      color: white;
+      margin: 0;
+      padding: 20px;
+    }
+    
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    
+    .room-setup {
+      background: #2a2a2a;
+      padding: 30px;
+      border-radius: 12px;
+      margin: 20px auto;
+      max-width: 500px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+    }
+    
+    .room-setup h3 {
+      margin-top: 0;
+      color: #4CAF50;
+    }
+    
+    .input-group {
+      margin: 20px 0;
+    }
+    
+    input {
+      padding: 12px;
+      font-size: 16px;
+      border: 2px solid #444;
+      background: #333;
+      color: white;
+      border-radius: 6px;
+      width: 300px;
+      margin: 10px 0;
+    }
+    
+    input:focus {
+      outline: none;
+      border-color: #4CAF50;
+    }
+    
+    .video-container {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      margin: 30px auto;
+      flex-wrap: wrap;
+    }
+    
+    .video-wrapper {
+      position: relative;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+    }
+    
+    video {
+      width: 480px;
+      height: 360px;
+      display: block;
+      background: #000;
+    }
+    
+    .video-label {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.7);
+      padding: 5px 10px;
+      border-radius: 4px;
+      font-size: 14px;
+    }
+    
+    button {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 12px 30px;
+      font-size: 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      margin: 5px;
+      transition: background 0.3s;
+    }
+    
+    button:hover:not(:disabled) {
+      background: #45a049;
+    }
+    
+    button:disabled {
+      background: #666;
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+    
+    .btn-danger {
+      background: #f44336;
+    }
+    
+    .btn-danger:hover:not(:disabled) {
+      background: #da190b;
+    }
+    
+    .status {
+      margin: 20px 0;
+      padding: 10px;
+      border-radius: 4px;
+      background: #333;
+      display: inline-block;
+    }
+    
+    .error {
+      background: #f44336;
+    }
+    
+    .success {
+      background: #4CAF50;
+    }
+    
+    .info {
+      background: #2196F3;
+    }
+    
+    .hidden {
+      display: none !important;
+    }
+    
+    .room-info {
+      background: #2a2a2a;
+      padding: 15px;
+      border-radius: 8px;
+      margin: 20px auto;
+      max-width: 600px;
+    }
+    
+    .room-code {
+      font-size: 24px;
+      font-weight: bold;
+      color: #4CAF50;
+      font-family: monospace;
+      letter-spacing: 2px;
+      margin: 10px 0;
+    }
+    
+    .share-link {
+      background: #333;
+      padding: 10px;
+      border-radius: 4px;
+      margin: 10px 0;
+      word-break: break-all;
+      font-size: 14px;
+      color: #aaa;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>🎥 Python Flask Video Call App</h2>
+    <div id="status" class="status">Connecting to server...</div>
+    
+    <!-- Room Setup Screen -->
+    <div id="roomSetup" class="room-setup">
+      <h3>Join or Create a Room</h3>
+      <div class="input-group">
+        <input type="text" id="roomInput" placeholder="Enter room code (e.g., meeting123)" 
+               onkeypress="if(event.key==='Enter') joinRoom()">
+      </div>
+      <button onclick="joinRoom()">Join Room</button>
+      <button onclick="createRandomRoom()">Create Random Room</button>
+      <p style="color: #888; font-size: 14px; margin-top: 20px;">
+        💡 Share the room code with someone to video call them
+      </p>
+    </div>
+    
+    <!-- Room Info (shown after joining) -->
+    <div id="roomInfo" class="room-info hidden">
+      <div>📍 Room Code:</div>
+      <div class="room-code" id="roomCode"></div>
+      <div style="margin-top: 15px; color: #aaa;">Share this link:</div>
+      <div class="share-link" id="shareLink"></div>
+      <button onclick="copyRoomLink()" style="margin-top: 10px;">📋 Copy Link</button>
+      <button onclick="leaveRoom()" class="btn-danger">Leave Room</button>
+    </div>
+    
+    <!-- Video Call Screen -->
+    <div id="callScreen" class="hidden">
+      <div class="video-container">
+        <div class="video-wrapper">
+          <video id="localVideo" autoplay muted playsinline></video>
+          <div class="video-label">You (Local)</div>
+        </div>
+        <div class="video-wrapper">
+          <video id="remoteVideo" autoplay playsinline></video>
+          <div class="video-label">Remote Peer</div>
+        </div>
+      </div>
+      
+      <button id="startCall" onclick="startCall()">Start Call</button>
+      <button id="endCall" onclick="endCall()" class="btn-danger hidden">End Call</button>
+    </div>
+  </div>
+
+  <script>
+    // For local development, connect to localhost
+    // For production, replace with your deployed backend URL
+    const BACKEND_URL = window.location.origin; // Uses same URL as the page
+    const socket = io(BACKEND_URL);
+    const servers = { 
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ] 
+    };
+    
+    let peer = null;
+    let localStream = null;
+    let isInitiator = false;
+    let iceCandidatesQueue = [];
+    let myPeerId = null;
+    let currentRoom = null;
+    let remotePeerId = null;
+    
+    const statusDiv = document.getElementById('status');
+    const roomSetup = document.getElementById('roomSetup');
+    const roomInfo = document.getElementById('roomInfo');
+    const callScreen = document.getElementById('callScreen');
+    const startBtn = document.getElementById('startCall');
+    const endBtn = document.getElementById('endCall');
+    
+    function updateStatus(message, type = 'info') {
+      statusDiv.textContent = message;
+      statusDiv.className = 'status ' + type;
+    }
+    
+    function generateRoomCode() {
+      return 'room-' + Math.random().toString(36).substr(2, 6);
+    }
+    
+    function createRandomRoom() {
+      const roomCode = generateRoomCode();
+      document.getElementById('roomInput').value = roomCode;
+      joinRoom();
+    }
+    
+    function joinRoom() {
+      const roomInput = document.getElementById('roomInput').value.trim();
+      if (!roomInput) {
+        updateStatus('Please enter a room code', 'error');
+        return;
+      }
+      
+      currentRoom = roomInput;
+      socket.emit('join_room', { room: currentRoom });
+    }
+    
+    function leaveRoom() {
+      endCall();
+      currentRoom = null;
+      remotePeerId = null;
+      
+      roomSetup.classList.remove('hidden');
+      roomInfo.classList.add('hidden');
+      callScreen.classList.add('hidden');
+      
+      document.getElementById('roomInput').value = '';
+      updateStatus('Left room. Enter a new room code to continue.');
+    }
+    
+    function copyRoomLink() {
+      const link = document.getElementById('shareLink').textContent;
+      navigator.clipboard.writeText(link).then(() => {
+        updateStatus('Link copied to clipboard!', 'success');
+        setTimeout(() => updateStatus('In room: ' + currentRoom, 'success'), 2000);
+      });
+    }
+    
+    async function startCall() {
+      try {
+        startBtn.disabled = true;
+        updateStatus('Requesting camera and microphone access...');
+        
+        localStream = await navigator.mediaDevices.getUserMedia({ 
+          video: true, 
+          audio: true 
+        });
+        
+        document.getElementById('localVideo').srcObject = localStream;
+        updateStatus('Media access granted. Creating connection...');
+        
+        createPeerConnection();
+        isInitiator = true;
+        
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        socket.emit('offer', { 
+          offer: offer,
+          target_id: remotePeerId 
+        });
+        
+        updateStatus('Calling peer...', 'info');
+        endBtn.classList.remove('hidden');
+        
+      } catch (error) {
+        console.error('Error starting call:', error);
+        updateStatus('Error: ' + error.message, 'error');
+        startBtn.disabled = false;
+      }
+    }
+    
+    function createPeerConnection() {
+      peer = new RTCPeerConnection(servers);
+      
+      localStream.getTracks().forEach(track => {
+        peer.addTrack(track, localStream);
+      });
+      
+      peer.ontrack = event => {
+        console.log('Received remote track');
+        document.getElementById('remoteVideo').srcObject = event.streams[0];
+        updateStatus('Connected! Call in progress.', 'success');
+      };
+      
+      peer.onicecandidate = event => {
+        if (event.candidate) {
+          socket.emit('ice-candidate', { 
+            candidate: event.candidate,
+            target_id: remotePeerId 
+          });
+        }
+      };
+      
+      peer.onconnectionstatechange = () => {
+        console.log('Connection state:', peer.connectionState);
+        if (peer.connectionState === 'connected') {
+          updateStatus('Connected! Call in progress.', 'success');
+        } else if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
+          updateStatus('Connection lost', 'error');
+        }
+      };
+      
+      iceCandidatesQueue.forEach(candidate => {
+        peer.addIceCandidate(new RTCIceCandidate(candidate))
+          .catch(e => console.error('Error adding queued candidate:', e));
+      });
+      iceCandidatesQueue = [];
+    }
+    
+    function endCall() {
+      if (peer) {
+        peer.close();
+        peer = null;
+      }
+      
+      if (localStream) {
+        localStream.getTracks().forEach(track => track.stop());
+        localStream = null;
+      }
+      
+      document.getElementById('localVideo').srcObject = null;
+      document.getElementById('remoteVideo').srcObject = null;
+      
+      startBtn.disabled = false;
+      endBtn.classList.add('hidden');
+      isInitiator = false;
+      iceCandidatesQueue = [];
+      
+      if (currentRoom) {
+        updateStatus('Call ended. In room: ' + currentRoom, 'info');
+      } else {
+        updateStatus('Call ended');
+      }
+    }
+    
+    // Socket event handlers
+    socket.on('connect', () => {
+      updateStatus('Connected to server. Enter a room code to start.', 'success');
+    });
+    
+    socket.on('connected', (data) => {
+      myPeerId = data.peer_id;
+      console.log('My peer ID:', myPeerId);
+    });
+    
+    socket.on('room_joined', (data) => {
+      console.log('Joined room:', data);
+      currentRoom = data.room;
+      
+      roomSetup.classList.add('hidden');
+      roomInfo.classList.remove('hidden');
+      callScreen.classList.remove('hidden');
+      
+      document.getElementById('roomCode').textContent = currentRoom;
+      const shareUrl = window.location.origin + window.location.pathname + '?room=' + currentRoom;
+      document.getElementById('shareLink').textContent = shareUrl;
+      
+      if (data.existing_peers && data.existing_peers.length > 0) {
+        remotePeerId = data.existing_peers[0];
+        updateStatus('Peer found in room! Click "Start Call" to connect.', 'success');
+      } else {
+        updateStatus('Waiting for someone to join room: ' + currentRoom, 'info');
+      }
+    });
+    
+    socket.on('peer_joined', (data) => {
+      console.log('Peer joined:', data.peer_id);
+      remotePeerId = data.peer_id;
+      updateStatus('Someone joined the room! Click "Start Call" to connect.', 'success');
+    });
+    
+    socket.on('peer_disconnected', (data) => {
+      console.log('Peer disconnected:', data.peer_id);
+      if (data.peer_id === remotePeerId) {
+        endCall();
+        remotePeerId = null;
+        updateStatus('Peer left the room', 'error');
+      }
+    });
+    
+    socket.on('offer', async (data) => {
+      try {
+        if (isInitiator) {
+          console.log('Ignoring offer - already initiated');
+          return;
+        }
+        
+        remotePeerId = data.sender_id;
+        updateStatus('Incoming call... Requesting media access', 'info');
+        
+        localStream = await navigator.mediaDevices.getUserMedia({ 
+          video: true, 
+          audio: true 
+        });
+        
+        document.getElementById('localVideo').srcObject = localStream;
+        createPeerConnection();
+        
+        await peer.setRemoteDescription(new RTCSessionDescription(data.offer));
+        
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        socket.emit('answer', { 
+          answer: answer,
+          target_id: remotePeerId 
+        });
+        
+        updateStatus('Connecting...', 'info');
+        startBtn.disabled = true;
+        endBtn.classList.remove('hidden');
+        
+      } catch (error) {
+        console.error('Error handling offer:', error);
+        updateStatus('Error: ' + error.message, 'error');
+      }
+    });
+    
+    socket.on('answer', async (data) => {
+      try {
+        if (!peer) {
+          console.error('No peer connection available');
+          return;
+        }
+        
+        await peer.setRemoteDescription(new RTCSessionDescription(data.answer));
+        updateStatus('Peer answered. Establishing connection...', 'info');
+        
+      } catch (error) {
+        console.error('Error handling answer:', error);
+        updateStatus('Error: ' + error.message, 'error');
+      }
+    });
+    
+    socket.on('ice-candidate', async (data) => {
+      try {
+        if (!peer) {
+          console.log('Queueing ICE candidate (no peer yet)');
+          iceCandidatesQueue.push(data.candidate);
+          return;
+        }
+        
+        if (!peer.remoteDescription) {
+          console.log('Queueing ICE candidate (no remote description yet)');
+          iceCandidatesQueue.push(data.candidate);
+          return;
+        }
+        
+        await peer.addIceCandidate(new RTCIceCandidate(data.candidate));
+        
+      } catch (error) {
+        console.error('Error adding ICE candidate:', error);
+      }
+    });
+    
+    socket.on('disconnect', () => {
+      updateStatus('Disconnected from server', 'error');
+      endCall();
+    });
+    
+    // Check for room in URL
+    window.addEventListener('DOMContentLoaded', () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const roomFromUrl = urlParams.get('room');
+      if (roomFromUrl) {
+        document.getElementById('roomInput').value = roomFromUrl;
+        setTimeout(() => joinRoom(), 500);
+      }
+    });
+  </script>
+</body>
+</html>
